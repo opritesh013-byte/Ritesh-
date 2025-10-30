@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Personal Budget Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f7fafc; }
+        .card { box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1); }
+        .balance-box { background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white; }
+    </style>
+</head>
+<body>
+    <div id="app" class="min-h-screen p-4 sm:p-8 flex flex-col items-center">
+        <!-- Header -->
+        <header class="w-full max-w-4xl mb-6">
+            <h1 class="text-3xl font-bold text-gray-800">Budget Tracker</h1>
+            <p id="user-info" class="text-sm text-gray-500 mt-1">Status: Initializing...</p>
+        </header>
+
+        <!-- Main Content Area -->
+        <main class="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- Left Column: Summary and Form -->
+            <div class="lg:col-span-1 space-y-6">
+                
+                <!-- Balance Summary Card -->
+                <div class="card balance-box rounded-xl p-6 transition-transform hover:scale-[1.02]">
+                    <p class="text-sm font-light opacity-90">Total Net Balance</p>
+                    <h2 id="net-balance" class="text-4xl font-extrabold mt-1">₹ 0.00</h2>
+                    <div class="flex justify-between text-sm mt-4 pt-4 border-t border-white/30">
+                        <div>
+                            <p class="font-medium">Income</p>
+                            <p id="total-income" class="font-bold text-green-200">₹ 0.00</p>
+                        </div>
+                        <div>
+                            <p class="font-medium">Expense</p>
+                            <p id="total-expense" class="font-bold text-red-200">₹ 0.00</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Add Transaction Form -->
+                <div class="card bg-white rounded-xl p-6">
+                    <h3 class="text-xl font-semibold text-gray-700 mb-4">Add Transaction</h3>
+                    <form id="transaction-form" class="space-y-4">
+                        <input type="hidden" id="transaction-id">
+                        
+                        <div>
+                            <label for="description" class="block text-sm font-medium text-gray-700">Description</label>
+                            <input type="text" id="description" placeholder="Salary, Groceries, Rent..." required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-2 border">
+                        </div>
+                        
+                        <div>
+                            <label for="amount" class="block text-sm font-medium text-gray-700">Amount (₹)</label>
+                            <input type="number" id="amount" placeholder="5000" required min="1" class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-2 border">
+                        </div>
+
+                        <div>
+                            <label for="type" class="block text-sm font-medium text-gray-700">Type</label>
+                            <select id="type" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-2 border bg-white">
+                                <option value="income">Income (Green)</option>
+                                <option value="expense">Expense (Red)</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label for="category" class="block text-sm font-medium text-gray-700">Category</label>
+                            <select id="category" required class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 p-2 border bg-white">
+                                <option value="Salary">Salary</option>
+                                <option value="Food">Food</option>
+                                <option value="Rent">Rent</option>
+                                <option value="Entertainment">Entertainment</option>
+                                <option value="Transport">Transport</option>
+                                <option value="Utilities">Utilities</option>
+                                <option value="Investment">Investment</option>
+                                <option value="Other">Other</option>
+                            </select>
+                        </div>
+                        
+                        <button type="submit" id="submit-btn" class="w-full py-2 px-4 border border-transparent rounded-lg shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition duration-150 ease-in-out">
+                            Add Transaction
+                        </button>
+                    </form>
+                    <p id="error-message" class="text-red-500 text-sm mt-3 hidden"></p>
+                </div>
+            </div>
+
+            <!-- Right Column: Visualization and History -->
+            <div class="lg:col-span-2 space-y-6">
+                <!-- Data Visualization Card -->
+                <div class="card bg-white rounded-xl p-6">
+                    <h3 class="text-xl font-semibold text-gray-700 mb-4">Spending Breakdown (Category)</h3>
+                    <div class="h-64">
+                        <canvas id="category-chart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Transaction History -->
+                <div class="card bg-white rounded-xl p-6">
+                    <h3 class="text-xl font-semibold text-gray-700 mb-4">Transaction History</h3>
+                    <ul id="transaction-list" class="space-y-3 max-h-96 overflow-y-auto">
+                        <!-- Transactions will be inserted here by JavaScript -->
+                    </ul>
+                    <p id="empty-state" class="text-gray-500 text-center mt-4 hidden">No transactions recorded yet.</p>
+                </div>
+            </div>
+        </main>
+        
+        <!-- User ID Display -->
+        <div class="w-full max-w-4xl mt-6 p-4 bg-gray-100 rounded-xl text-xs text-gray-600">
+            <p><strong>Your User ID:</strong> <span id="current-user-id">Loading...</span></p>
+            <p class="mt-1 text-red-500">Note: This is your unique ID. Share it if you intend to collaborate (though this app is single-user focused).</p>
+        </div>
+    </div>
+
+    <script type="module">
+        // Global variables provided by the execution environment
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        // Firebase Imports
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, setPersistence, browserSessionPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, collection, query, onSnapshot, addDoc, updateDoc, deleteDoc, setLogLevel, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        let app, db, auth;
+        let userId = null;
+        let transactionsCollectionRef = null;
+        let chartInstance = null;
+        let isAuthReady = false;
+
+        // Utility function to format currency
+        const formatCurrency = (amount) => {
+            return `₹ ${Math.abs(amount).toFixed(2)}`;
+        };
+
+        // DOM elements
+        const transactionList = document.getElementById('transaction-list');
+        const emptyState = document.getElementById('empty-state');
+        const netBalanceEl = document.getElementById('net-balance');
+        const totalIncomeEl = document.getElementById('total-income');
+        const totalExpenseEl = document.getElementById('total-expense');
+        const userInfoEl = document.getElementById('user-info');
+        const currentUserIdEl = document.getElementById('current-user-id');
+        const transactionForm = document.getElementById('transaction-form');
+        const submitBtn = document.getElementById('submit-btn');
+        const errorMessageEl = document.getElementById('error-message');
+
+        // --- 1. FIREBASE INITIALIZATION AND AUTHENTICATION ---
+        async function initializeFirebase() {
+            if (!firebaseConfig) {
+                console.error("Firebase configuration is missing.");
+                userInfoEl.textContent = 'Status: Error - Missing Firebase Config';
+                return;
+            }
+
+            try {
+                // Set Firestore logging for debugging
+                setLogLevel('debug');
+                
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                
+                // Set persistence to session to maintain login across tab refresh
+                await setPersistence(auth, browserSessionPersistence);
+
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        userId = user.uid;
+                        isAuthReady = true;
+                        userInfoEl.textContent = `Status: Logged in (User ID: ${userId.substring(0, 8)}...)`;
+                        currentUserIdEl.textContent = userId;
+                        
+                        // Set up Firestore collection reference path
+                        // Private Data Path: /artifacts/{appId}/users/{userId}/{collectionName}
+                        const collectionPath = `artifacts/${appId}/users/${userId}/transactions`;
+                        transactionsCollectionRef = collection(db, collectionPath);
+
+                        // Start listening for data changes
+                        setupTransactionListener();
+
+                    } else {
+                        // User is signed out, attempt sign-in
+                        userInfoEl.textContent = 'Status: Signing in...';
+                        if (initialAuthToken) {
+                            await signInWithCustomToken(auth, initialAuthToken);
+                        } else {
+                            // Fallback to anonymous sign-in if no token is available
+                            await signInAnonymously(auth);
+                        }
+                    }
+                });
+
+            } catch (error) {
+                console.error("Error during Firebase setup or sign-in:", error);
+                userInfoEl.textContent = `Status: Auth Error - ${error.message.substring(0, 50)}...`;
+            }
+        }
+        
+        // --- 2. FIREBASE DATA LISTENER (REAL-TIME) ---
+        function setupTransactionListener() {
+            if (!db || !transactionsCollectionRef) return;
+            
+            const q = query(transactionsCollectionRef);
+
+            // onSnapshot provides real-time updates whenever data changes
+            onSnapshot(q, (snapshot) => {
+                if (!isAuthReady) return; // Prevent execution before auth is finalized
+                
+                const transactions = [];
+                let totalIncome = 0;
+                let totalExpense = 0;
+                const categoryData = {}; // For chart data
+
+                snapshot.forEach(doc => {
+                    const data = doc.data();
+                    const amount = parseFloat(data.amount);
+                    const transaction = {
+                        id: doc.id,
+                        description: data.description,
+                        amount: amount,
+                        type: data.type,
+                        category: data.category,
+                        timestamp: data.timestamp ? data.timestamp.toDate() : new Date(),
+                        ...data
+                    };
+                    transactions.push(transaction);
+
+                    if (data.type === 'income') {
+                        totalIncome += amount;
+                    } else if (data.type === 'expense') {
+                        totalExpense += amount;
+                        categoryData[data.category] = (categoryData[data.category] || 0) + amount;
+                    }
+                });
+
+                // Sort transactions by timestamp (newest first)
+                transactions.sort((a, b) => b.timestamp - a.timestamp);
+                
+                // Update UI
+                renderTransactions(transactions);
+                updateSummary(totalIncome, totalExpense);
+                updateChart(categoryData);
+                
+            }, (error) => {
+                console.error("Error listening to transactions:", error);
+            });
+        }
+
+        // --- 3. UI RENDERING AND LOGIC ---
+
+        function updateSummary(totalIncome, totalExpense) {
+            const netBalance = totalIncome - totalExpense;
+            netBalanceEl.textContent = formatCurrency(netBalance);
+            totalIncomeEl.textContent = formatCurrency(totalIncome);
+            totalExpenseEl.textContent = formatCurrency(totalExpense);
+            
+            // Apply color to net balance
+            netBalanceEl.classList.remove('text-green-200', 'text-red-200');
+            if (netBalance > 0) {
+                netBalanceEl.classList.add('text-green-200');
+            } else if (netBalance < 0) {
+                netBalanceEl.classList.add('text-red-200');
+            }
+        }
+
+        function renderTransactions(transactions) {
+            transactionList.innerHTML = '';
+            if (transactions.length === 0) {
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            transactions.forEach(transaction => {
+                const li = document.createElement('li');
+                const isExpense = transaction.type === 'expense';
+                const colorClass = isExpense ? 'text-red-600 bg-red-50' : 'text-green-600 bg-green-50';
+
+                li.className = `flex justify-between items-center p-3 rounded-lg ${colorClass} transition-shadow hover:shadow-md`;
+                
+                li.innerHTML = `
+                    <div class="flex-grow">
+                        <p class="font-semibold text-gray-800">${transaction.description}</p>
+                        <p class="text-xs text-gray-500">${transaction.category} - ${transaction.timestamp.toLocaleDateString()}</p>
+                    </div>
+                    <div class="flex items-center space-x-3">
+                        <span class="font-bold whitespace-nowrap ${isExpense ? 'text-red-600' : 'text-green-600'}">
+                            ${isExpense ? '-' : '+'} ${formatCurrency(transaction.amount)}
+                        </span>
+                        <button data-id="${transaction.id}" data-action="edit" class="text-indigo-600 hover:text-indigo-800 text-sm p-1 rounded-full hover:bg-white transition">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L15.232 5.232z" />
+                            </svg>
+                        </button>
+                        <button data-id="${transaction.id}" data-action="delete" class="text-gray-400 hover:text-red-600 text-sm p-1 rounded-full hover:bg-white transition">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                        </button>
+                    </div>
+                `;
+                transactionList.appendChild(li);
+            });
+        }
+
+        function updateChart(categoryData) {
+            const ctx = document.getElementById('category-chart').getContext('2d');
+            const labels = Object.keys(categoryData);
+            const dataValues = Object.values(categoryData);
+            
+            const backgroundColors = [
+                '#ef4444', // Red
+                '#f59e0b', // Amber
+                '#10b981', // Emerald
+                '#3b82f6', // Blue
+                '#8b5cf6', // Violet
+                '#ec4899', // Pink
+                '#64748b', // Slate
+                '#a855f7'  // Purple
+            ];
+            
+            const dataset = {
+                label: 'Expense by Category',
+                data: dataValues,
+                backgroundColor: labels.map((_, i) => backgroundColors[i % backgroundColors.length]),
+                hoverOffset: 4
+            };
+
+            if (chartInstance) {
+                chartInstance.data.labels = labels;
+                chartInstance.data.datasets = [dataset];
+                chartInstance.update();
+            } else {
+                chartInstance = new Chart(ctx, {
+                    type: 'doughnut',
+                    data: {
+                        labels: labels,
+                        datasets: [dataset]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: {
+                                position: 'right',
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    label: function(context) {
+                                        let label = context.label || '';
+                                        if (label) {
+                                            label += ': ';
+                                        }
+                                        label += formatCurrency(context.parsed);
+                                        return label;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        // --- 4. FORM SUBMISSION AND CRUD OPERATIONS ---
+        
+        transactionForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            if (!transactionsCollectionRef) {
+                errorMessageEl.textContent = "Error: Database connection not ready.";
+                errorMessageEl.classList.remove('hidden');
+                return;
+            }
+
+            const description = document.getElementById('description').value.trim();
+            const amount = parseFloat(document.getElementById('amount').value);
+            const type = document.getElementById('type').value;
+            const category = document.getElementById('category').value;
+            const docId = document.getElementById('transaction-id').value;
+
+            if (description === "" || isNaN(amount) || amount <= 0) {
+                errorMessageEl.textContent = "Please ensure all fields are valid.";
+                errorMessageEl.classList.remove('hidden');
+                return;
+            }
+            errorMessageEl.classList.add('hidden');
+            submitBtn.disabled = true;
+
+            const transactionData = {
+                description,
+                amount,
+                type,
+                category,
+                timestamp: serverTimestamp()
+            };
+
+            try {
+                if (docId) {
+                    // Update existing document
+                    const docRef = doc(db, `artifacts/${appId}/users/${userId}/transactions`, docId);
+                    await updateDoc(docRef, transactionData);
+                    console.log("Transaction updated successfully");
+                } else {
+                    // Add new document
+                    await addDoc(transactionsCollectionRef, transactionData);
+                    console.log("Transaction added successfully");
+                }
+            } catch (error) {
+                console.error("Error saving transaction:", error);
+                errorMessageEl.textContent = `Error saving transaction: ${error.message}`;
+                errorMessageEl.classList.remove('hidden');
+            } finally {
+                // Reset form regardless of success or failure
+                transactionForm.reset();
+                document.getElementById('transaction-id').value = '';
+                submitBtn.textContent = 'Add Transaction';
+                submitBtn.classList.remove('bg-yellow-600', 'hover:bg-yellow-700');
+                submitBtn.classList.add('bg-indigo-600', 'hover:bg-indigo-700');
+                submitBtn.disabled = false;
+            }
+        });
+
+        transactionList.addEventListener('click', async (e) => {
+            const target = e.target.closest('button');
+            if (!target) return;
+
+            const docId = target.getAttribute('data-id');
+            const action = target.getAttribute('data-action');
+            
+            if (!docId || !transactionsCollectionRef) return;
+            
+            const docRef = doc(db, `artifacts/${appId}/users/${userId}/transactions`, docId);
+
+            if (action === 'delete') {
+                // Note: In a real app, you'd use a custom modal for confirmation.
+                try {
+                    await deleteDoc(docRef);
+                    console.log("Transaction deleted successfully");
+                } catch (error) {
+                    console.error("Error deleting document:", error);
+                }
+            } else if (action === 'edit') {
+                // Find the transaction in the current list data (can be optimized)
+                const listItems = Array.from(transactionList.children);
+                const listItem = listItems.find(li => li.querySelector(`[data-id="${docId}"]`));
+                if (listItem) {
+                    // Simple way to extract data for editing (relies on the list rendering)
+                    const descriptionEl = listItem.querySelector('.font-semibold');
+                    const amountSpan = listItem.querySelector('.font-bold');
+                    const categoryTimeEl = listItem.querySelector('.text-xs');
+                    
+                    const description = descriptionEl.textContent;
+                    const fullAmountText = amountSpan.textContent.trim().replace('₹', '').replace(',', '');
+                    const amount = parseFloat(fullAmountText.replace('+', '').replace('-', '').trim());
+                    const type = fullAmountText.includes('+') ? 'income' : 'expense';
+                    const category = categoryTimeEl.textContent.split(' - ')[0].trim();
+
+                    // Populate the form for editing
+                    document.getElementById('transaction-id').value = docId;
+                    document.getElementById('description').value = description;
+                    document.getElementById('amount').value = amount;
+                    document.getElementById('type').value = type;
+                    document.getElementById('category').value = category;
+                    
+                    submitBtn.textContent = 'Update Transaction';
+                    submitBtn.classList.remove('bg-indigo-600', 'hover:bg-indigo-700');
+                    submitBtn.classList.add('bg-yellow-600', 'hover:bg-yellow-700');
+
+                    // Scroll to the form
+                    transactionForm.scrollIntoView({ behavior: 'smooth' });
+                }
+            }
+        });
+
+
+        // Start the application
+        window.onload = initializeFirebase;
+    </script>
+</body>
+</html>
