@@ -1,0 +1,942 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, addDoc } from 'firebase/firestore';
+
+// --- CONFIGURATION AND INITIAL SETUP ---
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+// Icons (using Lucide-React equivalent inline SVGs for single-file mandate)
+const Icon = ({ name, className = 'w-5 h-5' }) => {
+    const icons = {
+        LayoutDashboard: (
+            <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="9" /><rect x="14" y="3" width="7" height="5" /><rect x="14" y="12" width="7" height="9" /><rect x="3" y="16" width="7" height="5" /></svg>
+        ),
+        Send: (
+            <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m22 2-7 20-4-9-9-4 20-7Z" /><path d="M22 2 11 13" /></svg>
+        ),
+        Briefcase: (
+            <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="20" height="14" x="2" y="7" rx="2" ry="2" /><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" /></svg>
+        ),
+        BookOpen: (
+            <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" /><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" /></svg>
+        ),
+        Globe: (
+            <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg>
+        ),
+        Settings: (
+            <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.22a2 2 0 0 1-1.34 1.83l-.91.44a2 2 0 0 0-1.57 1.27l-.14.38a2 2 0 0 0 .33 2.13l.43.43c.21.21.41.4.67.57.1.07.2.14.3.21a2 2 0 0 0 1.57.27l.45-.14a2 2 0 0 1 1.84-1.34h.22a2 2 0 0 0 2-2v-.44a2 2 0 0 0-2-2h-.22a2 2 0 0 1-1.34-1.83l-.91-.44a2 2 0 0 0-1.57-1.27l-.14-.38a2 2 0 0 0-.33-2.13l-.43-.43a2 2 0 0 0-.67-.57c-.1-.07-.2-.14-.3-.21a2 2 0 0 0-1.57-.27l-.45.14a2 2 0 0 1-1.84 1.34v.22a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2z" /><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z" /></svg>
+        ),
+        Plus: (
+            <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
+        ),
+        Edit: (
+            <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /></svg>
+        ),
+        Trash2: (
+            <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></svg>
+        ),
+        AlertTriangle: (
+            <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14a2 2 0 0 0 1.74 3h16.52a2 2 0 0 0 1.74-3Z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>
+        ),
+        ChevronLeft: (
+            <svg xmlns="http://www.w3.org/2000/svg" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+        ),
+    };
+    return icons[name] || null;
+};
+
+// --- DATA UTILITIES & FIREBASE SETUP ---
+
+let app, db, auth;
+
+const useFirebase = () => {
+    const [userId, setUserId] = useState(null);
+    const [isAuthReady, setIsAuthReady] = useState(false);
+    const [error, setError] = useState(null);
+
+    useEffect(() => {
+        try {
+            if (!app) {
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+                console.log("Firebase initialized.");
+            }
+
+            const unsubscribe = onAuthStateChanged(auth, async (user) => {
+                if (user) {
+                    setUserId(user.uid);
+                    setIsAuthReady(true);
+                } else {
+                    // Sign in with custom token or anonymously
+                    try {
+                        if (initialAuthToken) {
+                            const userCred = await signInWithCustomToken(auth, initialAuthToken);
+                            setUserId(userCred.user.uid);
+                        } else {
+                            const userCred = await signInAnonymously(auth);
+                            setUserId(userCred.user.uid);
+                        }
+                    } catch (e) {
+                        console.error("Auth failed, falling back to anonymous sign-in or showing error:", e);
+                        setError("Authentication failed. Check logs.");
+                        if (!auth.currentUser) {
+                            await signInAnonymously(auth);
+                            setUserId(auth.currentUser.uid);
+                        }
+                    }
+                    setIsAuthReady(true);
+                }
+            });
+
+            return () => unsubscribe();
+        } catch (e) {
+            console.error("Firebase Initialization Error:", e);
+            setError("Firebase setup failed.");
+        }
+    }, []);
+
+    return { db, auth, userId, isAuthReady, error };
+};
+
+// --- CRUD Operations (Simplified for clarity) ---
+const useFirestoreData = (dbInstance, userId, isAuthReady) => {
+    const [pitches, setPitches] = useState([]);
+    const [projects, setProjects] = useState([]);
+    const [ebookChapters, setEbookChapters] = useState([]);
+    const [salesPageSettings, setSalesPageSettings] = useState({ headline: "Launch Your Writing Career", emailCaptureEnabled: false });
+
+    const basePath = useMemo(() => {
+        if (!userId) return null;
+        return `/artifacts/${appId}/users/${userId}`;
+    }, [userId]);
+
+    // Listener for all collections
+    useEffect(() => {
+        if (!isAuthReady || !dbInstance || !userId) return;
+
+        const collections = [
+            { name: 'pitches', setter: setPitches },
+            { name: 'projects', setter: setProjects },
+            { name: 'ebook_chapters', setter: setEbookChapters },
+        ];
+
+        const unsubscribes = collections.map(col => {
+            const q = query(collection(dbInstance, `${basePath}/${col.name}`));
+            return onSnapshot(q, (snapshot) => {
+                const items = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                col.setter(items);
+                console.log(`Fetched ${col.name}: ${items.length} items`);
+            }, (error) => {
+                console.error(`Error listening to ${col.name}:`, error);
+            });
+        });
+
+        // Listener for single settings document (using setDoc and getDoc paths)
+        const settingsRef = doc(dbInstance, `${basePath}/settings/sales_page`);
+        const unsubscribeSettings = onSnapshot(settingsRef, (docSnap) => {
+            if (docSnap.exists()) {
+                setSalesPageSettings(docSnap.data());
+            } else {
+                console.log("Sales page settings doc not found, using default.");
+                // Create default settings if they don't exist
+                setDoc(settingsRef, salesPageSettings).catch(e => console.error("Error creating default settings:", e));
+            }
+        }, (error) => {
+            console.error("Error listening to settings:", error);
+        });
+
+        return () => {
+            unsubscribes.forEach(unsub => unsub());
+            unsubscribeSettings();
+        };
+    }, [isAuthReady, dbInstance, userId, basePath]);
+
+    // CRUD functions
+    const addItem = async (collectionName, data) => {
+        if (!dbInstance || !basePath) return;
+        try {
+            await addDoc(collection(dbInstance, `${basePath}/${collectionName}`), {
+                ...data,
+                createdAt: new Date().toISOString(),
+            });
+        } catch (e) {
+            console.error(`Error adding ${collectionName}:`, e);
+        }
+    };
+
+    const updateItem = async (collectionName, id, data) => {
+        if (!dbInstance || !basePath) return;
+        try {
+            const docRef = doc(dbInstance, `${basePath}/${collectionName}`, id);
+            await updateDoc(docRef, data);
+        } catch (e) {
+            console.error(`Error updating ${collectionName} ${id}:`, e);
+        }
+    };
+
+    const deleteItem = async (collectionName, id) => {
+        if (!dbInstance || !basePath) return;
+        try {
+            const docRef = doc(dbInstance, `${basePath}/${collectionName}`, id);
+            await deleteDoc(docRef);
+        } catch (e) {
+            console.error(`Error deleting ${collectionName} ${id}:`, e);
+        }
+    };
+
+    const updateSettings = async (data) => {
+        if (!dbInstance || !basePath) return;
+        try {
+            const settingsRef = doc(dbInstance, `${basePath}/settings/sales_page`);
+            await setDoc(settingsRef, data, { merge: true });
+        } catch (e) {
+            console.error("Error updating settings:", e);
+        }
+    };
+
+    return {
+        pitches, projects, ebookChapters, salesPageSettings,
+        addItem, updateItem, deleteItem, updateSettings
+    };
+};
+
+// --- UI COMPONENTS ---
+
+const Card = ({ children, title, className = '' }) => (
+    <div className={`bg-white p-6 rounded-xl shadow-lg border border-gray-100 ${className}`}>
+        {title && <h2 className="text-xl font-bold mb-4 text-gray-800">{title}</h2>}
+        {children}
+    </div>
+);
+
+const Button = ({ children, onClick, variant = 'primary', className = '', disabled = false }) => {
+    const baseClasses = "flex items-center justify-center space-x-2 px-4 py-2 rounded-lg font-medium transition duration-150 ease-in-out";
+    const variants = {
+        primary: "bg-indigo-600 text-white hover:bg-indigo-700 disabled:bg-indigo-300 shadow-md hover:shadow-lg",
+        secondary: "bg-white text-indigo-600 border border-indigo-600 hover:bg-indigo-50 disabled:text-gray-400 disabled:border-gray-300",
+        danger: "bg-red-600 text-white hover:bg-red-700 disabled:bg-red-300",
+        ghost: "text-gray-600 hover:bg-gray-100",
+    };
+
+    return (
+        <button
+            onClick={onClick}
+            className={`${baseClasses} ${variants[variant]} ${className}`}
+            disabled={disabled}
+        >
+            {children}
+        </button>
+    );
+};
+
+const Modal = ({ title, isOpen, onClose, children, primaryButtonText, onPrimaryClick, isPrimaryDisabled = false }) => {
+    if (!isOpen) return null;
+
+    return (
+        <div className="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 flex items-center justify-center p-4">
+            <Card className="max-w-xl w-full">
+                <div className="flex justify-between items-center mb-4 border-b pb-3">
+                    <h3 className="text-2xl font-semibold">{title}</h3>
+                    <Button variant="ghost" onClick={onClose}>
+                        <Icon name="Plus" className="w-6 h-6 rotate-45" />
+                    </Button>
+                </div>
+                <div className="max-h-[70vh] overflow-y-auto pr-2">
+                    {children}
+                </div>
+                <div className="flex justify-end mt-4 pt-3 border-t">
+                    <Button variant="secondary" onClick={onClose} className="mr-3">Cancel</Button>
+                    <Button onClick={onPrimaryClick} disabled={isPrimaryDisabled}>
+                        {primaryButtonText}
+                    </Button>
+                </div>
+            </Card>
+        </div>
+    );
+};
+
+// --- VIEW COMPONENTS ---
+
+const PitchForm = ({ initialData = {}, onSave, onClose }) => {
+    const [data, setData] = useState({
+        topic: initialData.topic || '',
+        client: initialData.client || '',
+        status: initialData.status || 'Draft',
+        dateSent: initialData.dateSent || new Date().toISOString().substring(0, 10),
+    });
+
+    const handleChange = (e) => {
+        const { name, value } = e.target;
+        setData(prev => ({ ...prev, [name]: value }));
+    };
+
+    const handleSubmit = () => {
+        onSave(data);
+        onClose();
+    };
+
+    const isInvalid = !data.topic || !data.client || !data.status;
+
+    return (
+        <div>
+            <div className="space-y-4">
+                <label className="block">
+                    <span className="text-gray-700 font-medium">Topic/Title</span>
+                    <input type="text" name="topic" value={data.topic} onChange={handleChange}
+                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2" />
+                </label>
+                <label className="block">
+                    <span className="text-gray-700 font-medium">Client/Publication</span>
+                    <input type="text" name="client" value={data.client} onChange={handleChange}
+                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2" />
+                </label>
+                <div className="flex space-x-4">
+                    <label className="block flex-1">
+                        <span className="text-gray-700 font-medium">Status</span>
+                        <select name="status" value={data.status} onChange={handleChange}
+                            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2">
+                            {['Draft', 'Sent', 'Accepted', 'Rejected'].map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                    </label>
+                    <label className="block flex-1">
+                        <span className="text-gray-700 font-medium">Date Sent</span>
+                        <input type="date" name="dateSent" value={data.dateSent} onChange={handleChange}
+                            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2" />
+                    </label>
+                </div>
+            </div>
+            <div className='flex justify-end mt-6'>
+                <Button onClick={handleSubmit} disabled={isInvalid} className='w-full'>
+                    {initialData.id ? 'Update Pitch' : 'Add Pitch'}
+                </Button>
+            </div>
+        </div>
+    );
+};
+
+const PitchesView = ({ pitches, addItem, updateItem, deleteItem }) => {
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [editingPitch, setEditingPitch] = useState(null);
+
+    const handleSave = (data) => {
+        if (editingPitch) {
+            updateItem('pitches', editingPitch.id, data);
+        } else {
+            addItem('pitches', data);
+        }
+        setEditingPitch(null);
+        setIsModalOpen(false);
+    };
+
+    const handleEdit = (pitch) => {
+        setEditingPitch(pitch);
+        setIsModalOpen(true);
+    };
+
+    const statusColors = {
+        'Draft': 'bg-gray-100 text-gray-700',
+        'Sent': 'bg-blue-100 text-blue-700',
+        'Accepted': 'bg-green-100 text-green-700',
+        'Rejected': 'bg-red-100 text-red-700',
+    };
+
+    return (
+        <div>
+            <div className="flex justify-between items-center mb-6">
+                <h1 className="text-3xl font-bold text-gray-800">Pitch Management</h1>
+                <Button onClick={() => { setEditingPitch(null); setIsModalOpen(true); }}>
+                    <Icon name="Plus" />
+                    <span>New Pitch</span>
+                </Button>
+            </div>
+
+            <Card className="p-0 overflow-x-auto">
+                <table className="min-w-full divide-y divide-gray-200">
+                    <thead className="bg-gray-50">
+                        <tr>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Topic</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Client</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Sent</th>
+                            <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody className="bg-white divide-y divide-gray-200">
+                        {pitches.length === 0 ? (
+                            <tr><td colSpan="5" className="px-6 py-4 text-center text-gray-500">No pitches recorded yet. Start pitching!</td></tr>
+                        ) : (
+                            pitches.map(pitch => (
+                                <tr key={pitch.id} className="hover:bg-gray-50">
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 max-w-xs truncate">{pitch.topic}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{pitch.client}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap">
+                                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${statusColors[pitch.status] || 'bg-gray-100 text-gray-700'}`}>
+                                            {pitch.status}
+                                        </span>
+                                    </td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{pitch.dateSent}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium space-x-2">
+                                        <Button variant="ghost" onClick={() => handleEdit(pitch)} className="text-indigo-600 hover:text-indigo-900 p-1">
+                                            <Icon name="Edit" className="w-4 h-4" />
+                                        </Button>
+                                        <Button variant="ghost" onClick={() => deleteItem('pitches', pitch.id)} className="text-red-600 hover:text-red-900 p-1">
+                                            <Icon name="Trash2" className="w-4 h-4" />
+                                        </Button>
+                                    </td>
+                                </tr>
+                            ))
+                        )}
+                    </tbody>
+                </table>
+            </Card>
+
+            <Modal
+                title={editingPitch ? 'Edit Pitch' : 'Add New Pitch'}
+                isOpen={isModalOpen}
+                onClose={() => setIsModalOpen(false)}
+            >
+                <PitchForm
+                    initialData={editingPitch}
+                    onSave={handleSave}
+                    onClose={() => setIsModalOpen(false)}
+                />
+            </Modal>
+        </div>
+    );
+};
+
+const ProjectForm = ({ initialData = {}, onSave, onClose }) => {
+    const [data, setData] = useState({
+        title: initialData.title || '',
+        client: initialData.client || '',
+        status: initialData.status || 'In Progress',
+        paymentAmount: initialData.paymentAmount || 0,
+        articleContent: initialData.articleContent || '',
+    });
+
+    const handleChange = (e) => {
+        const { name, value } = e.target;
+        setData(prev => ({ ...prev, [name]: value }));
+    };
+
+    const handleSubmit = () => {
+        onSave({ ...data, paymentAmount: parseFloat(data.paymentAmount) || 0 });
+    };
+
+    const isInvalid = !data.title || !data.client || !data.status;
+
+    return (
+        <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <label className="block">
+                    <span className="text-gray-700 font-medium">Article Title</span>
+                    <input type="text" name="title" value={data.title} onChange={handleChange}
+                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2" />
+                </label>
+                <label className="block">
+                    <span className="text-gray-700 font-medium">Client</span>
+                    <input type="text" name="client" value={data.client} onChange={handleChange}
+                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2" />
+                </label>
+                <label className="block">
+                    <span className="text-gray-700 font-medium">Status</span>
+                    <select name="status" value={data.status} onChange={handleChange}
+                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2">
+                        {['In Progress', 'Complete', 'Paid'].map(s => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                </label>
+                <label className="block">
+                    <span className="text-gray-700 font-medium">Payment Amount ($)</span>
+                    <input type="number" name="paymentAmount" value={data.paymentAmount} onChange={handleChange}
+                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2" />
+                </label>
+            </div>
+            <label className="block">
+                <span className="text-gray-700 font-medium">Article Content (for repurposing)</span>
+                <textarea name="articleContent" value={data.articleContent} onChange={handleChange} rows="10"
+                    className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 font-mono text-sm"
+                    placeholder="Paste the final published article content here."></textarea>
+            </label>
+            <div className='flex justify-end pt-4'>
+                <Button onClick={handleSubmit} disabled={isInvalid} className='w-full'>
+                    {initialData.id ? 'Update Project' : 'Add Project'}
+                </Button>
+            </div>
+        </div>
+    );
+};
+
+const ProjectsView = ({ projects, addItem, updateItem, deleteItem }) => {
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [editingProject, setEditingProject] = useState(null);
+
+    const handleSave = (data) => {
+        if (editingProject) {
+            updateItem('projects', editingProject.id, data);
+        } else {
+            addItem('projects', data);
+        }
+        setEditingProject(null);
+        setIsModalOpen(false);
+    };
+
+    const handleEdit = (project) => {
+        setEditingProject(project);
+        setIsModalOpen(true);
+    };
+
+    const statusClasses = {
+        'In Progress': 'bg-yellow-100 text-yellow-700',
+        'Complete': 'bg-blue-100 text-blue-700',
+        'Paid': 'bg-green-100 text-green-700',
+    };
+
+    const totalRevenue = projects.filter(p => p.status === 'Paid').reduce((sum, p) => sum + p.paymentAmount, 0);
+
+    return (
+        <div>
+            <div className="flex justify-between items-center mb-6">
+                <h1 className="text-3xl font-bold text-gray-800">Projects & Payments</h1>
+                <Button onClick={() => { setEditingProject(null); setIsModalOpen(true); }}>
+                    <Icon name="Plus" />
+                    <span>New Project</span>
+                </Button>
+            </div>
+
+            <Card className="mb-6">
+                <p className="text-lg text-gray-600">Total Paid Revenue Tracked:</p>
+                <p className="text-4xl font-extrabold text-indigo-600">${totalRevenue.toFixed(2)}</p>
+            </Card>
+
+            <Card className="p-0 overflow-x-auto">
+                <table className="min-w-full divide-y divide-gray-200">
+                    <thead className="bg-gray-50">
+                        <tr>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Title</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Client</th>
+                            <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
+                            <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Payment</th>
+                            <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody className="bg-white divide-y divide-gray-200">
+                        {projects.length === 0 ? (
+                            <tr><td colSpan="5" className="px-6 py-4 text-center text-gray-500">No projects recorded yet.</td></tr>
+                        ) : (
+                            projects.map(p => (
+                                <tr key={p.id} className="hover:bg-gray-50">
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 max-w-xs truncate">{p.title}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{p.client}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap">
+                                        <span className={`px-2 inline-flex text-xs leading-5 font-semibold rounded-full ${statusClasses[p.status] || 'bg-gray-100 text-gray-700'}`}>
+                                            {p.status}
+                                        </span>
+                                    </td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 text-right">${(p.paymentAmount || 0).toFixed(2)}</td>
+                                    <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium space-x-2">
+                                        <Button variant="ghost" onClick={() => handleEdit(p)} className="text-indigo-600 hover:text-indigo-900 p-1">
+                                            <Icon name="Edit" className="w-4 h-4" />
+                                        </Button>
+                                        <Button variant="ghost" onClick={() => deleteItem('projects', p.id)} className="text-red-600 hover:text-red-900 p-1">
+                                            <Icon name="Trash2" className="w-4 h-4" />
+                                        </Button>
+                                    </td>
+                                </tr>
+                            ))
+                        )}
+                    </tbody>
+                </table>
+            </Card>
+
+            <Modal
+                title={editingProject ? 'Edit Project' : 'Add New Project'}
+                isOpen={isModalOpen}
+                onClose={() => setIsModalOpen(false)}
+            >
+                <ProjectForm
+                    initialData={editingProject}
+                    onSave={handleSave}
+                    onClose={() => setIsModalOpen(false)}
+                />
+            </Modal>
+        </div>
+    );
+};
+
+
+const EbookView = ({ projects, ebookChapters, addItem, updateItem, deleteItem }) => {
+    const [selectedProject, setSelectedProject] = useState('');
+    const [chapterTitle, setChapterTitle] = useState('');
+    const [chapterContent, setChapterContent] = useState('');
+    const [editingChapter, setEditingChapter] = useState(null);
+
+    const availableProjects = projects.filter(p => p.status === 'Complete' || p.status === 'Paid');
+
+    useEffect(() => {
+        if (editingChapter) {
+            setChapterTitle(editingChapter.title);
+            setChapterContent(editingChapter.draftContent);
+            setSelectedProject(editingChapter.sourceProjectId || '');
+        } else {
+            setChapterTitle('');
+            setChapterContent('');
+            setSelectedProject('');
+        }
+    }, [editingChapter]);
+
+    const handleProjectSelect = (e) => {
+        const projectId = e.target.value;
+        setSelectedProject(projectId);
+        const project = availableProjects.find(p => p.id === projectId);
+        if (project) {
+            setChapterTitle(project.title);
+            setChapterContent(project.articleContent);
+        }
+    };
+
+    const handleSave = () => {
+        const data = {
+            title: chapterTitle,
+            draftContent: chapterContent,
+            sourceProjectId: selectedProject || null,
+        };
+
+        if (editingChapter) {
+            updateItem('ebook_chapters', editingChapter.id, data);
+        } else {
+            addItem('ebook_chapters', data);
+        }
+
+        setEditingChapter(null);
+        setChapterTitle('');
+        setChapterContent('');
+        setSelectedProject('');
+    };
+
+    const isInvalid = !chapterTitle || !chapterContent;
+
+    return (
+        <div className="space-y-6">
+            <h1 className="text-3xl font-bold text-gray-800">Ebook Builder & Repurposing</h1>
+
+            <Card title="Chapter Drafting">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <label className="block">
+                        <span className="text-gray-700 font-medium">Source Article (Completed Projects Only)</span>
+                        <select
+                            value={selectedProject}
+                            onChange={handleProjectSelect}
+                            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2"
+                        >
+                            <option value="">-- Select a project to repurpose --</option>
+                            {availableProjects.map(p => (
+                                <option key={p.id} value={p.id}>{p.title} ({p.client})</option>
+                            ))}
+                        </select>
+                    </label>
+                    <label className="block">
+                        <span className="text-gray-700 font-medium">Chapter Title</span>
+                        <input type="text" value={chapterTitle} onChange={(e) => setChapterTitle(e.target.value)}
+                            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2" />
+                    </label>
+                </div>
+
+                <label className="block mb-4">
+                    <span className="text-gray-700 font-medium">Chapter Content (Edit/Refine)</span>
+                    <textarea value={chapterContent} onChange={(e) => setChapterContent(e.target.value)} rows="15"
+                        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2 font-mono text-sm"
+                        placeholder="Refine your repurposed article content into a cohesive chapter."></textarea>
+                </label>
+
+                <div className="flex justify-end space-x-3">
+                    {editingChapter && (
+                        <Button variant="secondary" onClick={() => setEditingChapter(null)}>
+                            <Icon name="ChevronLeft" /> New Chapter
+                        </Button>
+                    )}
+                    <Button onClick={handleSave} disabled={isInvalid}>
+                        {editingChapter ? 'Update Chapter' : 'Save as New Chapter'}
+                    </Button>
+                </div>
+            </Card>
+
+            <Card title="Ebook Outline">
+                {ebookChapters.length === 0 ? (
+                    <p className="text-center text-gray-500 py-4">No chapters created yet.</p>
+                ) : (
+                    <ol className="divide-y divide-gray-100">
+                        {ebookChapters.map((chapter, index) => (
+                            <li key={chapter.id} className="py-3 flex justify-between items-center hover:bg-gray-50 px-2 rounded-lg">
+                                <div className="flex items-start space-x-3">
+                                    <span className="font-bold text-lg text-indigo-600 w-6 flex-shrink-0">{index + 1}.</span>
+                                    <div>
+                                        <p className="font-semibold text-gray-800">{chapter.title}</p>
+                                        <p className="text-sm text-gray-500 truncate max-w-sm">
+                                            {chapter.draftContent.length} characters
+                                            {chapter.sourceProjectId && (
+                                                <span className="ml-2 text-xs bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded">
+                                                    Source: {projects.find(p => p.id === chapter.sourceProjectId)?.title || 'Deleted Project'}
+                                                </span>
+                                            )}
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="space-x-2 flex-shrink-0">
+                                    <Button variant="ghost" onClick={() => setEditingChapter(chapter)} className="text-indigo-600 hover:text-indigo-900 p-1">
+                                        <Icon name="Edit" className="w-4 h-4" />
+                                    </Button>
+                                    <Button variant="ghost" onClick={() => deleteItem('ebook_chapters', chapter.id)} className="text-red-600 hover:text-red-900 p-1">
+                                        <Icon name="Trash2" className="w-4 h-4" />
+                                    </Button>
+                                </div>
+                            </li>
+                        ))}
+                    </ol>
+                )}
+            </Card>
+        </div>
+    );
+};
+
+const SalesPageView = ({ settings, updateSettings }) => {
+    const [headline, setHeadline] = useState(settings.headline);
+    const [captureEnabled, setCaptureEnabled] = useState(settings.emailCaptureEnabled);
+
+    useEffect(() => {
+        setHeadline(settings.headline);
+        setCaptureEnabled(settings.emailCaptureEnabled);
+    }, [settings]);
+
+    const handleUpdate = () => {
+        updateSettings({
+            headline,
+            emailCaptureEnabled: captureEnabled,
+            lastUpdated: new Date().toISOString(),
+        });
+    };
+
+    const mockSalesPage = (
+        <div className="bg-white p-8 rounded-xl shadow-2xl max-w-md mx-auto text-center border-4 border-indigo-200">
+            <p className="text-sm text-indigo-500 font-semibold mb-2">Pre-Order Now!</p>
+            <h2 className="text-3xl font-extrabold text-gray-900 mb-6">{headline}</h2>
+            <p className="text-gray-600 mb-8">
+                Learn how to transform your freelance success into a sustainable book business.
+            </p>
+
+            {captureEnabled ? (
+                <div className="space-y-3">
+                    <input type="email" placeholder="Enter your email to get updates"
+                        className="w-full p-3 border-2 border-indigo-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500" />
+                    <Button className="w-full bg-indigo-600 hover:bg-indigo-700">
+                        Join the Waitlist
+                    </Button>
+                    <p className="text-xs text-gray-500">You are simulating an email capture here.</p>
+                </div>
+            ) : (
+                <div className="bg-yellow-50 text-yellow-800 p-3 rounded-lg flex items-center justify-center space-x-2">
+                    <Icon name="AlertTriangle" className="w-5 h-5" />
+                    <p className="font-medium text-sm">Email capture is currently disabled in settings.</p>
+                </div>
+            )}
+        </div>
+    );
+
+    return (
+        <div className="space-y-6">
+            <h1 className="text-3xl font-bold text-gray-800">Sales Page & Outreach Setup</h1>
+
+            <Card title="Sales Page Settings">
+                <div className="space-y-4">
+                    <label className="block">
+                        <span className="text-gray-700 font-medium">Main Headline</span>
+                        <input type="text" value={headline} onChange={(e) => setHeadline(e.target.value)}
+                            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm p-2" />
+                    </label>
+
+                    <div className="flex items-center space-x-3">
+                        <input
+                            type="checkbox"
+                            checked={captureEnabled}
+                            onChange={(e) => setCaptureEnabled(e.target.checked)}
+                            className="h-5 w-5 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
+                        />
+                        <span className="text-gray-700 font-medium">Enable Email Capture (Simulated)</span>
+                    </div>
+
+                    <Button onClick={handleUpdate}>
+                        Save Settings
+                    </Button>
+                </div>
+            </Card>
+
+            <Card title="Simulated Sales Page Preview">
+                {mockSalesPage}
+                <p className='mt-6 text-sm text-center text-gray-500'>This view simulates how your landing page would look.</p>
+            </Card>
+        </div>
+    );
+};
+
+const DashboardView = ({ pitches, projects, ebookChapters }) => {
+    const totalPitches = pitches.length;
+    const acceptedPitches = pitches.filter(p => p.status === 'Accepted').length;
+    const completionRate = totalPitches > 0 ? ((acceptedPitches / totalPitches) * 100).toFixed(0) : 0;
+    const paidProjects = projects.filter(p => p.status === 'Paid');
+    const totalRevenue = paidProjects.reduce((sum, p) => sum + p.paymentAmount, 0);
+    const completedChapters = ebookChapters.length;
+
+    const stats = [
+        { label: "Pitches Sent/Drafted", value: totalPitches, color: 'text-indigo-600' },
+        { label: "Pitches Accepted", value: `${acceptedPitches} (${completionRate}%)`, color: 'text-green-600' },
+        { label: "Total Revenue Tracked", value: `$${totalRevenue.toFixed(2)}`, color: 'text-purple-600' },
+        { label: "Ebook Chapters Drafted", value: completedChapters, color: 'text-blue-600' },
+    ];
+
+    return (
+        <div className="space-y-6">
+            <h1 className="text-3xl font-bold text-gray-800">WriteLaunch Dashboard</h1>
+            <p className="text-gray-600">Overview of your freelance pipeline and product progress.</p>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                {stats.map((stat, index) => (
+                    <Card key={index} className="flex flex-col items-start justify-center">
+                        <p className="text-sm font-medium text-gray-500">{stat.label}</p>
+                        <p className={`text-3xl font-extrabold mt-1 ${stat.color}`}>{stat.value}</p>
+                    </Card>
+                ))}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <Card title="Quick Actions">
+                    <div className="space-y-3">
+                        <Button className="w-full justify-start" onClick={() => window.scrollTo(0, 0)}><Icon name="Send" /> Track a New Pitch</Button>
+                        <Button className="w-full justify-start" onClick={() => window.scrollTo(0, 0)}><Icon name="Briefcase" /> Add a Completed Project</Button>
+                        <Button className="w-full justify-start" onClick={() => window.scrollTo(0, 0)}><Icon name="BookOpen" /> Draft a New Chapter</Button>
+                    </div>
+                </Card>
+
+                <Card title="Latest Paid Projects (Ebook Source)">
+                    <ul className="divide-y divide-gray-100">
+                        {paidProjects.slice(0, 5).length > 0 ? paidProjects.slice(0, 5).map(p => (
+                            <li key={p.id} className="py-2 text-sm">
+                                <p className="font-medium text-gray-900">{p.title}</p>
+                                <p className="text-xs text-gray-500">Paid by {p.client} - ${p.paymentAmount.toFixed(2)}</p>
+                            </li>
+                        )) : (
+                            <p className="text-sm text-gray-500">No paid projects yet. Keep writing!</p>
+                        )}
+                    </ul>
+                </Card>
+            </div>
+        </div>
+    );
+};
+
+// --- MAIN APPLICATION COMPONENT ---
+
+const NavigationItem = ({ iconName, title, isActive, onClick }) => (
+    <Button variant={isActive ? 'primary' : 'ghost'} onClick={onClick} className={`w-full justify-start px-4 py-3 ${isActive ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>
+        <Icon name={iconName} className="mr-3 w-5 h-5" />
+        <span className="font-semibold">{title}</span>
+    </Button>
+);
+
+export default function App() {
+    const { db, userId, isAuthReady, error } = useFirebase();
+    const [currentPage, setCurrentPage] = useState('Dashboard');
+    const {
+        pitches, projects, ebookChapters, salesPageSettings,
+        addItem, updateItem, deleteItem, updateSettings
+    } = useFirestoreData(db, userId, isAuthReady);
+
+    const navItems = [
+        { name: 'Dashboard', icon: 'LayoutDashboard', component: DashboardView },
+        { name: 'Pitches', icon: 'Send', component: PitchesView },
+        { name: 'Projects', icon: 'Briefcase', component: ProjectsView },
+        { name: 'Ebook Builder', icon: 'BookOpen', component: EbookView },
+        { name: 'Sales Page', icon: 'Globe', component: SalesPageView },
+    ];
+
+    const CurrentComponent = navItems.find(item => item.name === currentPage)?.component;
+
+    if (error) {
+        return (
+            <div className="flex items-center justify-center min-h-screen bg-red-50 p-6">
+                <Card title="Error">
+                    <p className="text-red-700">Application failed to initialize:</p>
+                    <pre className="mt-2 text-xs bg-red-100 p-3 rounded">{error}</pre>
+                </Card>
+            </div>
+        );
+    }
+
+    if (!isAuthReady) {
+        return (
+            <div className="flex items-center justify-center min-h-screen bg-gray-50">
+                <p className="text-xl font-medium text-indigo-600">Loading WriteLaunch...</p>
+            </div>
+        );
+    }
+
+    return (
+        <div className="min-h-screen bg-gray-50 flex flex-col lg:flex-row font-sans">
+            <style>{`
+                /* Ensure scrolling works on mobile */
+                .sidebar {
+                    height: auto;
+                }
+                @media (min-width: 1024px) {
+                    .sidebar {
+                        height: 100vh;
+                        position: sticky;
+                        top: 0;
+                    }
+                }
+            `}</style>
+
+            {/* Sidebar (Navigation) */}
+            <div className="sidebar w-full lg:w-64 bg-white border-r border-gray-100 shadow-xl lg:shadow-none p-4 flex flex-col flex-shrink-0">
+                <div className="text-2xl font-black text-indigo-700 mb-8 pt-2">
+                    WriteLaunch
+                </div>
+                <nav className="space-y-1">
+                    {navItems.map(item => (
+                        <NavigationItem
+                            key={item.name}
+                            iconName={item.icon}
+                            title={item.name}
+                            isActive={currentPage === item.name}
+                            onClick={() => setCurrentPage(item.name)}
+                        />
+                    ))}
+                </nav>
+
+                {/* Footer/User Info */}
+                <div className="mt-auto pt-6 border-t border-gray-100">
+                    <p className="text-xs text-gray-400 mb-1">Authenticated User ID:</p>
+                    <p className="text-xs font-mono text-gray-700 break-all">{userId}</p>
+                </div>
+            </div>
+
+            {/* Main Content Area */}
+            <main className="flex-1 p-6 sm:p-10">
+                {CurrentComponent && (
+                    <CurrentComponent
+                        pitches={pitches}
+                        projects={projects}
+                        ebookChapters={ebookChapters}
+                        salesPageSettings={salesPageSettings}
+                        addItem={addItem}
+                        updateItem={updateItem}
+                        deleteItem={deleteItem}
+                        updateSettings={updateSettings}
+                    />
+                )}
+            </main>
+        </div>
+    );
+}
